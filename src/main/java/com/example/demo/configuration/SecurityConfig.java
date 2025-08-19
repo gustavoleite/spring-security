@@ -1,37 +1,82 @@
 package com.example.demo.configuration;
 
-import com.example.demo.service.MyUserDetailService;
-import com.example.demo.support.encoder.PlainTextPasswordEncoder;
+import com.example.demo.service.CustomUserDetailsService;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+
+import java.io.IOException;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
-    private final MyUserDetailService myUserDetailsService;
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+                .authorizeHttpRequests(authorizeRequests -> authorizeRequests
+                        .requestMatchers("/h2-console/**").permitAll() // Permitir acesso ao console H2
+                        .requestMatchers("/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/user/**").hasRole("USER")
+                        .anyRequest().authenticated())
+                .formLogin(form -> form
+                        .successHandler(customAuthenticationSuccessHandler()) // Define o redirecionamento pós-login
+                )
+                .logout(logout -> logout.permitAll());
 
-    public SecurityConfig(MyUserDetailService myUserDetailsService) {
-        this.myUserDetailsService = myUserDetailsService;
+        // Desativa a proteção de frameOptions para permitir que o console H2 funcione
+        // corretamente,
+        // já que ele utiliza frames para exibir o conteúdo.
+
+        // código original no vídeo, indicado como depreciado.
+        // http.headers(headers -> headers.frameOptions().disable());
+
+        // novo código, atualizado em agosto/2025
+        http.headers(headers -> headers.frameOptions(frameOptions -> frameOptions.disable()));
+
+        // Desabilitar CSRF no console H2, necessário para que o H2 funcione
+        // corretamente
+        http.csrf(csrf -> csrf.ignoringRequestMatchers("/h2-console/**"));
+
+        return http.build();
     }
 
-    // configurando o gerenciador de autenticação
+    // Configuração de um AuthenticationSuccessHandler para redirecionar usuários
+    // com
+    // base na role
     @Bean
-    public AuthenticationManager authenticationManager(HttpSecurity httpSecurity) throws Exception  {
-        AuthenticationManagerBuilder authenticationManagerBuilder = httpSecurity.getSharedObject(AuthenticationManagerBuilder.class);
-        authenticationManagerBuilder.userDetailsService(userDetailsService()).passwordEncoder(passwordEncoder());
-        return authenticationManagerBuilder.build();
+    public AuthenticationSuccessHandler customAuthenticationSuccessHandler() {
+        // Retorna uma nova instância de AuthenticationSuccessHandler anônimo
+        return new AuthenticationSuccessHandler() {
+            // Método que será executado quando a autenticação for bem-sucedida
+            @Override
+            public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
+                                                Authentication authentication) throws IOException, ServletException {
+                // Verifica se o usuário autenticado possui a role "ROLE_ADMIN"
+                if (authentication.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_ADMIN"))) {
+                    // Redireciona o usuário com a role "ROLE_ADMIN" para a página "/admin"
+                    response.sendRedirect("/admin");
+                    // Verifica se o usuário possui a role "ROLE_USER"
+                } else if (authentication.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_USER"))) {
+                    // Redireciona o usuário com a role "ROLE_USER" para a página "/user"
+                    response.sendRedirect("/user");
+                    // Caso o usuário não tenha uma role específica definida
+                } else {
+                    // Redireciona o usuário para a raiz "/" como fallback padrão
+                    response.sendRedirect("/");
+                }
+            }
+        };
     }
 
     @Bean
@@ -39,41 +84,22 @@ public class SecurityConfig {
         return new PlainTextPasswordEncoder();
     }
 
-    @Bean
-    public DaoAuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider();
-        authProvider.setUserDetailsService(myUserDetailsService);
-        authProvider.setPasswordEncoder(passwordEncoder());
-        return authProvider;
+    public static class PlainTextPasswordEncoder implements PasswordEncoder {
+        @Override
+        public String encode(CharSequence rawPassword) {
+            return rawPassword.toString(); // Retorna a senha como está, sem criptografia
+        }
+
+        @Override
+        public boolean matches(CharSequence rawPassword, String encodedPassword) {
+            return rawPassword.toString().equals(encodedPassword); // Compara diretamente a senha
+        }
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        // filtra os paths e aplica as politicas de segurança
-        http.authorizeHttpRequests(authorizeRequests -> {
-            authorizeRequests.requestMatchers("/public").permitAll();
-            authorizeRequests.requestMatchers("/logout").permitAll();
-            authorizeRequests.anyRequest().authenticated();
-        });
-        http.formLogin(Customizer.withDefaults());
-        return http.build();
-    }
-
-    @Bean
-    public UserDetailsService userDetailsService() {
-        InMemoryUserDetailsManager manager = new InMemoryUserDetailsManager();
-        manager.createUser(
-                User.withUsername("usuario")
-                        .password(passwordEncoder().encode("senha"))
-                        .roles("USER")
-                        .build()
-        );
-        manager.createUser(
-                User.withUsername("admin")
-                        .password(passwordEncoder().encode("admin"))
-                        .roles("ADMIN")
-                        .build()
-        );
-        return manager;
+    public DaoAuthenticationProvider authenticationProvider(CustomUserDetailsService userDetailsService, PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+        provider.setPasswordEncoder(passwordEncoder);
+        return provider;
     }
 }
