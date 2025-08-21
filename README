@@ -1,0 +1,39 @@
+# 🧪 Spring Boot + OAuth2 com Google
+
+Este é um projeto de exemplo que demonstra como implementar autenticação usando **OAuth2 com o Google** em uma aplicação Java com **Spring Boot + Spring Security**.
+
+## 🚀 Tecnologias utilizadas
+
+- Java 21+
+- Spring Boot
+- Spring Security OAuth2 Client
+- OAuth2 do Google
+
+---
+
+## 🎯 Objetivo
+
+Permitir que usuários façam login usando suas contas do **Google** via OAuth2. Após o login, a aplicação obtém informações básicas do usuário autenticado (nome, e-mail, foto de perfil, etc.).
+
+---
+
+## 🔐 Como funciona a autenticação
+
+1. Quando o usuário acessa uma rota protegida, o Spring Security redireciona automaticamente para o login do Google.
+2. O Google exibe a tela de consentimento e, após o login, redireciona de volta para a aplicação.
+3. O Spring troca o `authorization code` por um **access token** e recupera os dados do usuário.
+4. O usuário é autenticado e pode acessar rotas protegidas.
+5. Os dados do usuário podem ser acessados via `OAuth2User` no backend.
+
+---
+
+## ⚙️ Configuração
+
+### 1. Crie credenciais OAuth2 no Google
+
+- Acesse: [Google Cloud Console](https://console.cloud.google.com/)
+- Crie um novo projeto (ou use um existente)
+- Vá em **APIs e Serviços → Credenciais**
+- Clique em **Criar credenciais → ID do cliente OAuth**
+- Escolha: `Aplicativo da Web`
+- Informe os **URIs autorizados de redirecionamento**, por exemplo:
